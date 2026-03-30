@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """
-Back up an entire hub to S3.  Runs sweep.py to detect changed files,
-then copy_to_s3.py to upload them with the hub name at the S3 root.
+Back up an entire hub to S3 or SMB.  Runs sweep.py to detect changed files,
+then copy_to_s3.py, copy_to_smb.py to upload them with the hub name at the S3/SMB root.
 
 S3 key structure:  {hub_name}/{project_name}/{path}
 
 Usage:
-    python backup.py                                     # default hub
+    python backup.py                                      # default hub
     python backup.py --hub "Developer Advocacy Support"   # specific hub
+    python backup.py --method "SMB"                       # specific saving method
     python backup.py --dry-run                            # sweep + dry-run
     python backup.py --preview                            # sweep + 16 KB preview
     python backup.py --skip-sweep                         # reuse existing copylist.pq
-    python backup.py --bucket my-bucket                   # override S3_BUCKET
+    python backup.py --dest my-bucket                     # override S3_BUCKET
+    python backup.py --dest \\\\file-server\\share           # override SMB_DEST
 """
 
 import argparse, re, subprocess, sys, pathlib
@@ -51,11 +53,13 @@ def parse_hub_name(sweep_output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Back up a hub to S3")
+    parser = argparse.ArgumentParser(description="Back up a hub to S3 or SMB")
+    parser.add_argument("--method", default="SMB",
+                        help="SMB or S3")
     parser.add_argument("--hub", default=DEFAULT_HUB,
                         help="Hub name or ID (default: %(default)s)")
-    parser.add_argument("--bucket", default="",
-                        help="Destination S3 bucket (default: S3_BUCKET from .env)")
+    parser.add_argument("--dest", default="",
+                        help="Destination S3 bucket or SMB Dest (default S3_BUCKET from .env)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print what would be uploaded, no downloads/uploads")
     parser.add_argument("--preview", action="store_true",
@@ -83,11 +87,15 @@ def main():
         sweep_output = run(sweep_cmd)
         hub_name = parse_hub_name(sweep_output)
 
-    # ── Phase 2: Copy to S3 ──────────────────────────────────────────────
-    copy_cmd = [sys.executable, str(HERE / "copy_to_s3.py"),
-                "--prefix", hub_name]
-    if args.bucket:
-        copy_cmd += ["--bucket", args.bucket]
+    # ── Phase 2: Copy to location ──────────────────────────────────────────────
+    if(args.method == "SMB"):
+        copy_cmd = [sys.executable, str(HERE / "copy_to_smb.py"),
+                    "--prefix", hub_name]
+    elif(args.method == "S3"):
+        copy_cmd = [sys.executable, str(HERE / "copy_to_s3.py"),
+                    "--prefix", hub_name]
+    if args.dest:
+        copy_cmd += ["--dest", args.dest]
     if args.dry_run:
         copy_cmd.append("--dry-run")
     if args.preview:
